@@ -695,8 +695,8 @@ Run every gate with:
 
 Exit code 0 means every required gate passed; 1 means a gate failed
 (verdict REJECT); 2 means no gate failed but at least one is blocked
-(verdict BLOCKED, e.g. R is not installed, so the numerical
-regression gate G12 is blocked on hosts without R). Each gate prints
+(verdict BLOCKED, e.g. a gate's toolchain is missing on the host).
+Each gate prints
 its name, the exact command run, the exit code, and the measured
 result. Per-gate commands:
 
@@ -714,7 +714,7 @@ result. Per-gate commands:
 | G09 Lean | `rm -rf lean/.lake && lake build CWF`; no `sorry`/`admit` in `lean/CWF/` |
 | G10 Alloy | `java -jar org.alloytools.alloy.dist.jar exec -c <Command> -o <out> -f -t text alloy/weyl_resource.als` (12 commands) |
 | G11 differential | `ghc -isrc test/differential/Differential.hs`; `ghc -isrc test/negative/Negative.hs` |
-| G12 numerical (R) | `Rscript r/fedosov_full.R` + the `weyl_representation.R` self-check, when R is installed; blocked where R is not installed; not faked |
+| G12 numerical (Scala) | `cd scala && sbt "testOnly weyl.FedosovGridSuite weyl.WeylMatrixSuite"` — the Scala reimplementation of `r/fedosov_full.R` and `r/weyl_representation.R`; `r/` is reference only, no R dependency |
 | G13 negative (aggregate) | negative counts + linear-misuse rejection + Alloy Detect checks + Lean no-sorry |
 | G14 integrity | AGPL headers, no `.py` files, no TODO/FIXME markers, DOI + Provenance intact |
 
@@ -722,21 +722,21 @@ result. Per-gate commands:
 
 | Area | Files |
 |---|---|
-| Scala compiler | `scala/src/main/scala/weyl/` (8 sources: `CanonicalCodec`, `Geometry`, `LinearResource`, `Lowering`, `ResourceChecker`, `Tensor`, `Transform`, `WeylIR`); `scala/src/test/scala/weyl/` (6 suites + `Fixtures` + `testing/WeylFramework`, `testing/WeylSuite`) |
+| Scala compiler | `scala/src/main/scala/weyl/` (10 sources: `CanonicalCodec`, `Geometry`, `LinearResource`, `Lowering`, `ResourceChecker`, `Tensor`, `Transform`, `WeylIR`, `FedosovGrid`, `WeylMatrix`); `scala/src/test/scala/weyl/` (8 suites + `Fixtures` + `testing/WeylFramework`, `testing/WeylSuite`) |
 | Linear ownership | `src/ConformalWeyl/Linear/` (`Ownership`, `State`, `Weyl`, `Fedosov`), 972 lines |
 | Refinements | `src/ConformalWeyl/Refined/` (`Dimension`, `Tensor`, `Polynomial`, `Filtration`, `Termination`), 1,391 lines |
 | Interchange | `src/ConformalWeyl/Interchange/` (`Schema`, `Codec`, `Validator`) |
 | Tests + fixtures | `test/differential/Differential.hs`, `test/negative/Negative.hs`, `test/fixtures/` (18 JSON documents + README) |
 | Lean | `lean/CWF/Transform.lean`, `lean/CWF/Linear.lean`, `lean/CWF/Filtration.lean`, `lean/CWF/IR.lean` |
 | Alloy | `alloy/weyl_resource.als` (12 commands) |
-| Docs + gates | `docs/LINEAR_SEMANTICS.md`, `docs/REFINEMENT_INVARIANTS.md`, `docs/INTEROPERABILITY.md`, `verify.sh` |
+| Docs + gates | `docs/LINEAR_SEMANTICS.md`, `docs/REFINEMENT_INVARIANTS.md`, `docs/INTEROPERABILITY.md`, `docs/NUMERICAL_REGRESSION.md`, `verify.sh` |
 
 ### Evidence-backed results (measured 2026-11-28)
 
 | Check | Measured result |
 |---|---|
-| Scala `sbt compile` | exit 0 (8 main sources) |
-| Scala `sbt test` | Total 77, Failed 0, Errors 0, Passed 77, exit 0 |
+| Scala `sbt compile` | exit 0 (10 main sources) |
+| Scala `sbt test` | Total 92, Failed 0, Errors 0, Passed 92, exit 0 (77 pre-existing + 15 new numerical-regression tests) |
 | Scala `ResourceCheckerSuite` | exit 0 (counts in `verify.sh` G03 output) |
 | Canonical IR round-trip | 3/3 documents (Rational, ComplexRational, Float) byte-identical on the full Scala → Haskell → Scala loop; the intermediate Haskell encoding differs only in the spelling of the whole-valued float `1.0` (`1` Scala vs `1.0` Haskell) |
 | Haskell new modules | `ghc -fno-code -Wall -isrc` exit 0, zero warnings, on all 12 modules (4 Linear + 5 Refined + 3 Interchange); `cabal build --dry-run all` exit 0 |
@@ -746,7 +746,7 @@ result. Per-gate commands:
 | Alloy | 12/12 commands as expected (3 run witnesses SAT, 6 guarded checks UNSAT, 3 Detect checks SAT as expected), scope `for 5 Resource, 4 Transform, 3 Domain` |
 | Differential tests | passed=61, failed=0, skipped=3, total=64, exit 0 (exact rational comparison, zero float tolerance) |
 | Negative tests | passed=44, failed=0, total=44, exit 0 |
-| Numerical regression (R) | BLOCKED: R is not installed on the verification host, so the `r/` scripts cannot run there; when R is installed, G12 runs `Rscript r/fedosov_full.R` and the `weyl_representation.R` self-check for real; not faked |
+| Numerical regression (Scala, G12) | PASS: `FedosovGridSuite` + `WeylMatrixSuite`, 15/15 tests; `starFromR` on the R self-test jets is -3.0025; linear associativity on distinct variables is exactly 0.0; quadratic associator 0.17243900370853196 at hbar = 0.1 (bound 1.0, hbar^3 scaling: 0.02133 @ 0.05, 1.43646 @ 0.2); Weyl commutation is maxDeg+1, not 0, on the truncated space (6 for n = 1, maxDeg = 5). See `docs/NUMERICAL_REGRESSION.md`. `r/` is reference only; no R dependency remains |
 
 Known limitations, stated plainly: the pre-existing broken kernel
 modules (`Conformal.hs`, `ConformalTransport.hs`, `StarProduct.hs`,

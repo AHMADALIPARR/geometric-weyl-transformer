@@ -904,38 +904,36 @@ gate_g11() {
 }
 
 # ---------------------------------------------------------------------------
-# G12 — Numerical regression tests (R)
+# G12 — Numerical regression tests (Scala reimplementation of the R scripts)
 # ---------------------------------------------------------------------------
 gate_g12() {
-  gate_header G12 "Numerical regression tests (R scripts in r/)"
-  gate_command "command -v R"
-  if ! command -v R >/dev/null 2>&1; then
-    echo "R is NOT installed on this host; the r/ scripts cannot run here."
-    echo "Executed numerical evidence is the exact-rational differential test in G11;"
-    echo "Wigner tolerances (abs 1e-12, rel 1e-9) are documented-only in test/fixtures/README.md."
-    gate_result G12 BLOCKED 2 "R not installed; r/ scripts cannot run on this host"
+  gate_header G12 "Numerical regression tests (Scala: FedosovGridSuite + WeylMatrixSuite)"
+  # G12 runs the Scala reimplementation of r/fedosov_full.R and
+  # r/weyl_representation.R (scala/src/main/scala/weyl/FedosovGrid.scala
+  # and WeylMatrix.scala, exercised by FedosovGridSuite and
+  # WeylMatrixSuite). r/ is retained as reference only; there is no R
+  # dependency anywhere in this gate and no fallback to R.
+  gate_command "cd scala && sbt \"testOnly weyl.FedosovGridSuite weyl.WeylMatrixSuite\""
+  if [ -z "$SBT_BIN" ] || [ -z "$JAVA_BIN" ]; then
+    gate_result G12 BLOCKED 2 "sbt/java not found; G12 has no R fallback"
     return
   fi
-  # R is present: run the scripts for real. fedosov_full.R carries its
-  # own self-test (associativity residual on a 2n = 4D phase-space grid
-  # plus Fedosov recursion); weyl_representation.R is library-style, so
-  # it is sourced and exercised with the example usage from its own
-  # trailing comment (n = 1, max_deg = 5).
-  local log1="$WORK/g12-fedosov.log" log2="$WORK/g12-weyl-rep.log"
-  gate_command "Rscript r/fedosov_full.R"
-  Rscript r/fedosov_full.R >"$log1" 2>&1
-  local ec1=$?
-  echo "Rscript r/fedosov_full.R exit=$ec1"
-  grep -E 'residual|star_from_r' "$log1" | head -4 || true
-  gate_command "Rscript -e 'source(\"r/weyl_representation.R\"); rep <- weyl_matrix_rep(n = 1L, max_deg = 5L); print(check_commutation(rep))'"
-  Rscript -e 'source("r/weyl_representation.R"); rep <- weyl_matrix_rep(n = 1L, max_deg = 5L); print(check_commutation(rep))' >"$log2" 2>&1
-  local ec2=$?
-  echo "Rscript weyl_representation self-check exit=$ec2"
-  tail -3 "$log2" || true
-  if [ "$ec1" -eq 0 ] && [ "$ec2" -eq 0 ]; then
-    gate_result G12 PASS 0 "fedosov_full.R exit 0; weyl_representation self-check exit 0"
+  local log="$WORK/g12-sbt-testonly.log" ec=0
+  (cd scala && "$SBT_BIN" "testOnly weyl.FedosovGridSuite weyl.WeylMatrixSuite" >"$log" 2>&1) || ec=$?
+  local counts
+  counts="$(sbt_test_counts "$log")"
+  echo "sbt testOnly weyl.FedosovGridSuite weyl.WeylMatrixSuite exit=$ec counts: ${counts:-<no summary line in log>}"
+  if [ "$ec" -eq 0 ] && [ -n "$counts" ]; then
+    case "$counts" in
+      *"Failed 0, Errors 0"*)
+        gate_result G12 PASS 0 "$counts"
+        ;;
+      *)
+        gate_result G12 FAIL 1 "sbt exit 0 but counts show failures/errors: $counts; see $log"
+        ;;
+    esac
   else
-    gate_result G12 FAIL 1 "fedosov_full.R exit $ec1; weyl_representation exit $ec2"
+    gate_result G12 FAIL 1 "sbt testOnly exit $ec counts=${counts:-none}; see $log"
   fi
 }
 
@@ -1004,6 +1002,8 @@ scala/src/main/scala/weyl/ResourceChecker.scala
 scala/src/main/scala/weyl/Tensor.scala
 scala/src/main/scala/weyl/Transform.scala
 scala/src/main/scala/weyl/WeylIR.scala
+scala/src/main/scala/weyl/FedosovGrid.scala
+scala/src/main/scala/weyl/WeylMatrix.scala
 scala/src/test/scala/weyl/CanonicalCodecSuite.scala
 scala/src/test/scala/weyl/Fixtures.scala
 scala/src/test/scala/weyl/GeometrySuite.scala
@@ -1011,6 +1011,8 @@ scala/src/test/scala/weyl/LoweringSuite.scala
 scala/src/test/scala/weyl/ResourceCheckerSuite.scala
 scala/src/test/scala/weyl/TensorSuite.scala
 scala/src/test/scala/weyl/TransformSuite.scala
+scala/src/test/scala/weyl/FedosovGridSuite.scala
+scala/src/test/scala/weyl/WeylMatrixSuite.scala
 scala/src/test/scala/weyl/testing/WeylFramework.scala
 scala/src/test/scala/weyl/testing/WeylSuite.scala
 src/ConformalWeyl/Linear/Fedosov.hs
@@ -1036,6 +1038,7 @@ alloy/weyl_resource.als
 docs/LINEAR_SEMANTICS.md
 docs/REFINEMENT_INVARIANTS.md
 docs/INTEROPERABILITY.md
+docs/NUMERICAL_REGRESSION.md
 verify.sh
 EOF_NEW_FILES
   if [ -n "$missing" ]; then
@@ -1067,7 +1070,7 @@ EOF_NEW_FILES
     lean/CWF/Transform.lean lean/CWF/Linear.lean lean/CWF/Filtration.lean \
     lean/CWF/IR.lean alloy/weyl_resource.als test/fixtures/README.md \
     docs/LINEAR_SEMANTICS.md docs/REFINEMENT_INVARIANTS.md \
-    docs/INTEROPERABILITY.md 2>/dev/null | wc -l)"
+    docs/INTEROPERABILITY.md docs/NUMERICAL_REGRESSION.md 2>/dev/null | wc -l)"
   echo "TODO/FIXME/placeholder markers in new code: $todo_count"
   if [ "$todo_count" -ne 0 ]; then
     grep -rniE '\bTODO\b|\bFIXME\b|\bXXX\b|\bHACK\b|\bplaceholder\b' \
@@ -1076,7 +1079,7 @@ EOF_NEW_FILES
       lean/CWF/Transform.lean lean/CWF/Linear.lean lean/CWF/Filtration.lean \
       lean/CWF/IR.lean alloy/weyl_resource.als test/fixtures/README.md \
       docs/LINEAR_SEMANTICS.md docs/REFINEMENT_INVARIANTS.md \
-      docs/INTEROPERABILITY.md 2>/dev/null | head
+      docs/INTEROPERABILITY.md docs/NUMERICAL_REGRESSION.md 2>/dev/null | head
     ok=0
   fi
   detail="$detail todo-markers=$todo_count"

@@ -169,17 +169,16 @@ jobs:
           curl -fsSL -o /tmp/scala3.tgz https://github.com/scala/scala3/releases/download/3.3.4/scala3-3.3.4.tar.gz
           tar -xzf /tmp/scala3.tgz -C "$HOME" --strip-components=0
           echo "$HOME/scala3-3.3.4/bin" >> "$GITHUB_PATH"
-      - name: Install GHC 9.4.7, Cabal, libgmp-dev and R
+      - name: Install GHC 9.4.7, Cabal and libgmp-dev
         run: |
           sudo apt-get update
           # libgmp-dev + libtinfo-dev: GHC link dependencies (see the
           # liquid-haskell job). z3: the SMT solver the Liquid Haskell
           # plugin shells out to.
-          sudo apt-get install -y ghc cabal-install libgmp-dev libtinfo-dev z3 r-base-core
+          sudo apt-get install -y ghc cabal-install libgmp-dev libtinfo-dev z3
           ghc --numeric-version
           cabal --version
           z3 --version
-          R --version | head -1
       - name: Assert GHC is 9.4.7
         run: |
           test "$(ghc --numeric-version)" = "9.4.7"
