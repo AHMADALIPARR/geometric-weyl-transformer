@@ -1,0 +1,1 @@
+{"schemaVersion":1,"domain":"SymplecticForm","manifoldDimension":2,"coordinateOrdering":["x1","x2","p1","p2"],"coefficientRepresentation":"Rational","tensorRank":0,"formalDeformationOrder":0,"operation":"poissonBracket","resourceId":"gwt:fixture:poisson-bracket","dependencies":[],"verificationStatus":"Verified","terms":[{"exponents":[],"coefficient":{"num":1,"den":1}}]}
