@@ -1,3 +1,12 @@
+# NOTE: pinned to ubuntu-24.04, NOT ubuntu-latest.
+# ubuntu-latest moved to Ubuntu 26.04 in November 2026. The 26.04
+# runner image ships GHC 9.14.1 preinstalled, which breaks the
+# `ghc --numeric-version = 9.4.7` assertion in the liquid-haskell and
+# verify jobs, and `sbt --version` fails on its Java 25 default.
+# Ubuntu 24.04 (apt GHC 9.4.7) is the environment this workflow was
+# verified against. Do not float back to ubuntu-latest without
+# re-verifying the GHC assertion and the sbt install.
+
 name: CI
 
 on:
@@ -9,7 +18,7 @@ on:
 jobs:
   haskell:
     name: Haskell kernels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install GHC and Cabal
@@ -27,7 +36,7 @@ jobs:
 
   lean:
     name: Lean DSL (CWF)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       ELAN_TOOLCHAIN: leanprover/lean4:v4.19.0
     steps:
@@ -43,7 +52,7 @@ jobs:
 
   scala:
     name: Scala 3 transformation compiler
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Temurin Java 21
@@ -76,7 +85,7 @@ jobs:
 
   liquid-haskell:
     name: Liquid Haskell refinements
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install GHC 9.4.7, Cabal and libgmp-dev
@@ -115,7 +124,7 @@ jobs:
 
   alloy:
     name: Alloy bounded model checking
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Temurin Java 21
@@ -150,7 +159,7 @@ jobs:
 
   verify:
     name: Full verification gates (verify.sh)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       ELAN_TOOLCHAIN: leanprover/lean4:v4.19.0
     steps:
