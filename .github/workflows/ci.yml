@@ -40,3 +40,164 @@ jobs:
         run: |
           cd lean
           lake build CWF
+
+  scala:
+    name: Scala 3 transformation compiler
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Temurin Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install sbt 1.10.11
+        run: |
+          curl -fsSL -o /tmp/sbt.tgz https://github.com/sbt/sbt/releases/download/v1.10.11/sbt-1.10.11.tgz
+          mkdir -p "$HOME/sbt"
+          tar -xzf /tmp/sbt.tgz -C "$HOME/sbt" --strip-components=1
+          echo "$HOME/sbt/bin" >> "$GITHUB_PATH"
+          sbt --version
+      - name: Install Scala 3.3.4 (scalac, for the verify.sh round-trip drivers)
+        run: |
+          curl -fsSL -o /tmp/scala3.tgz https://github.com/scala/scala3/releases/download/3.3.4/scala3-3.3.4.tar.gz
+          mkdir -p "$HOME/scala3-3.3.4"
+          tar -xzf /tmp/scala3.tgz -C "$HOME" --strip-components=0
+          echo "$HOME/scala3-3.3.4/bin" >> "$GITHUB_PATH"
+          scalac -version
+      - name: Compile Scala sources
+        run: |
+          cd scala
+          sbt compile
+      - name: Run Scala tests
+        run: |
+          cd scala
+          sbt test
+
+  liquid-haskell:
+    name: Liquid Haskell refinements
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GHC 9.4.7, Cabal and libgmp-dev
+        run: |
+          sudo apt-get update
+          # libgmp-dev + libtinfo-dev: GHC links against libgmp and
+          # libtinfo; without the -dev symlinks every cabal build fails
+          # at the link step. z3: the Liquid Haskell plugin shells out
+          # to an SMT solver (z3, cvc4 or mathsat) at verification time,
+          # and the liquidhaskell package refuses to build without one.
+          sudo apt-get install -y ghc cabal-install libgmp-dev libtinfo-dev z3
+          ghc --numeric-version
+          cabal --version
+          z3 --version
+      - name: Assert GHC is 9.4.7
+        run: |
+          test "$(ghc --numeric-version)" = "9.4.7"
+      - name: Refresh package index
+        run: |
+          rm -rf "$HOME/.cabal/packages"
+          cabal update
+      # NOTE: this step builds the whole Liquid Haskell dependency tree
+      # from Hackage and takes a long time on a cold cache (tens of
+      # minutes). It is pinned to 0.9.4.7.0, the version the Refined/
+      # modules were verified against; do not float it.
+      - name: Install Liquid Haskell 0.9.4.7.0 (plugin form)
+        run: cabal install --lib liquidhaskell-0.9.4.7.0
+      - name: Verify the five Refined modules
+        run: |
+          for mod in Dimension Tensor Polynomial Filtration Termination; do
+            ghc -fno-code -package-db "$HOME/.cabal/store/ghc-9.4.7/package.db" \
+              -package liquidhaskell -fplugin=LiquidHaskell \
+              -fplugin-opt=LiquidHaskell:--ple -isrc \
+              "src/ConformalWeyl/Refined/$mod.hs"
+          done
+
+  alloy:
+    name: Alloy bounded model checking
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Temurin Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download Alloy 6.2.0 jar
+        run: |
+          mkdir -p "$HOME/.cache/alloy"
+          curl -fsSL -o "$HOME/.cache/alloy/org.alloytools.alloy.dist.jar" \
+            https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
+          ls -la "$HOME/.cache/alloy/org.alloytools.alloy.dist.jar"
+      - name: Run the 12 Alloy commands on weyl_resource.als
+        run: |
+          cd alloy
+          JAR="$HOME/.cache/alloy/org.alloytools.alloy.dist.jar"
+          for cmd in ValidLifecycleWitness ValidChainWitness FullLifecycleWitness \
+                     NoMultipleConsumers NoInvalidTerminal NoOrphans \
+                     DependencyEdgesSound DomainTransitionsMatch ProducerPrecedesConsumer \
+                     DetectMultipleConsumers DetectOrphan DetectBadDomain; do
+            echo "--- alloy $cmd ---"
+            java -jar "$JAR" exec -c "$cmd" -o "/tmp/alloy-out-$cmd" -f -t text weyl_resource.als
+          done
+      - name: Report the pre-existing unparseable model (expected failure)
+        run: |
+          cd alloy
+          JAR="$HOME/.cache/alloy/org.alloytools.alloy.dist.jar"
+          echo "weyl_e8_functor.als is a pre-existing defect: it does not parse under the Alloy 6 jar."
+          echo "This step reports it and exits 0; it must never be marked as a pass."
+          java -jar "$JAR" exec -c ValidLifecycleWitness -o /tmp/alloy-out-e8 -f -t text weyl_e8_functor.als || echo "e8 model unparseable as expected (exit $?)"
+
+  verify:
+    name: Full verification gates (verify.sh)
+    runs-on: ubuntu-latest
+    env:
+      ELAN_TOOLCHAIN: leanprover/lean4:v4.19.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Temurin Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install sbt 1.10.11 and Scala 3.3.4
+        run: |
+          curl -fsSL -o /tmp/sbt.tgz https://github.com/sbt/sbt/releases/download/v1.10.11/sbt-1.10.11.tgz
+          mkdir -p "$HOME/sbt"
+          tar -xzf /tmp/sbt.tgz -C "$HOME/sbt" --strip-components=1
+          echo "$HOME/sbt/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/scala3.tgz https://github.com/scala/scala3/releases/download/3.3.4/scala3-3.3.4.tar.gz
+          tar -xzf /tmp/scala3.tgz -C "$HOME" --strip-components=0
+          echo "$HOME/scala3-3.3.4/bin" >> "$GITHUB_PATH"
+      - name: Install GHC 9.4.7, Cabal, libgmp-dev and R
+        run: |
+          sudo apt-get update
+          # libgmp-dev + libtinfo-dev: GHC link dependencies (see the
+          # liquid-haskell job). z3: the SMT solver the Liquid Haskell
+          # plugin shells out to.
+          sudo apt-get install -y ghc cabal-install libgmp-dev libtinfo-dev z3 r-base-core
+          ghc --numeric-version
+          cabal --version
+          z3 --version
+          R --version | head -1
+      - name: Assert GHC is 9.4.7
+        run: |
+          test "$(ghc --numeric-version)" = "9.4.7"
+      - name: Refresh package index
+        run: |
+          rm -rf "$HOME/.cabal/packages"
+          cabal update
+      - name: Install Liquid Haskell 0.9.4.7.0 (plugin form)
+        run: cabal install --lib liquidhaskell-0.9.4.7.0
+      - name: Install elan + Lean 4.19.0
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.19.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Download Alloy 6.2.0 jar
+        run: |
+          mkdir -p "$HOME/.cache/alloy"
+          curl -fsSL -o "$HOME/.cache/alloy/org.alloytools.alloy.dist.jar" \
+            https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
+      - name: Run verify.sh (gates G00-G14)
+        run: ./verify.sh
+

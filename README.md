@@ -64,6 +64,7 @@ Files under `lean/` that import Mathlib (for example `ConfigurationProof.lean` a
 16. [Research Obligations](#16-research-obligations)
 17. [Visual Reference and Attribution](#17-visual-reference-and-attribution)
 18. [Terminology and Scope](#18-terminology-and-scope)
+19. [Scala 3 + Liquid Haskell + Linear-Type Integration](#19-scala-3--liquid-haskell--linear-type-integration)
 - [Contributors](#contributors)
 - [Provenance](#provenance)
 
@@ -637,6 +638,131 @@ Technical Mermaid and ASCII diagrams in this README are explanatory architecture
 ### Closing statement
 
 The architecture offers a precise separation between computationally available local geometry, symbolic deformation quantization, numerical phase-space analysis, and formal algebraic reasoning. Its central open question—nontrivial, conformally covariant Weyl-curvature coupling within a defensible Fedosov construction—remains explicitly outside the established results. This separation is a feature of the research design: it makes the available computations reproducible while leaving the exact missing theorems visible.
+
+---
+
+## 19. Scala 3 + Liquid Haskell + Linear-Type Integration
+
+This section records the Scala 3 transformation compiler, the Liquid
+Haskell refinement layer, the GHC linear-type ownership layer, the
+Lean formalization of the same ideas, and the Alloy model — and the
+evidence for each, measured by execution. The flat-space vs curved
+distinction from the rest of this README still holds: everything here
+is checked on the flat, polynomial models; the curved, conformally
+covariant deformation problem remains open (see §10 and §16).
+
+### What it adds
+
+- **A Scala 3 transformation compiler** (`scala/`, Scala 3.3.4,
+  sbt 1.10.11, standard library only) that lowers typed geometric
+  values — metric, Riemann, Ricci, Weyl, symplectic form, cotangent
+  coordinates, polynomial symbols, Weyl fibers, Fedosov connections,
+  formal deformation series, transformation states — to the
+  canonical IR, with a linear-resource checker that rejects
+  double consumption of a resource.
+- **A canonical IR interchange format** (schemaVersion 1) shared by
+  the Scala compiler and the Haskell side, so a document produced by
+  one can be decoded, re-validated, and re-encoded by the other.
+  The wire format is `docs/INTEROPERABILITY.md`; the round-trip is
+  verified by execution (see below).
+- **A GHC linear-type ownership layer**
+  (`src/ConformalWeyl/Linear/`) that makes resource consumption
+  exact-once: tokens, phase-indexed states, accumulators,
+  workspaces, and bounded Fedosov recursions. Semantics:
+  `docs/LINEAR_SEMANTICS.md`.
+- **A Liquid Haskell refinement layer**
+  (`src/ConformalWeyl/Refined/`) that makes the geometric
+  invariants into types: phase-space doubling, tensor dimension and
+  entry-count invariants, polynomial canonicity, Fedosov filtration
+  bounds, and termination metrics. Predicates and the
+  honestly-unverified items: `docs/REFINEMENT_INVARIANTS.md`.
+- **Lean formalization of the same ideas** (`lean/CWF/Transform.lean`,
+  `lean/CWF/Linear.lean`, `lean/CWF/Filtration.lean`,
+  `lean/CWF/IR.lean`, imported by `lean/CWF.lean`), including the
+  Fedosov termination theorems `budget_decreases`,
+  `recursion_terminates`, and `boundedRecursion_reaches_target`.
+- **An Alloy bounded model** (`alloy/weyl_resource.als`) of the
+  resource lifecycle (Created → Available → Consumed → Finalized),
+  checked within the scope `for 5 Resource, 4 Transform, 3 Domain`.
+
+### Verification commands
+
+Run every gate with:
+
+```bash
+./verify.sh
+```
+
+Exit code 0 means every required gate passed; 1 means a gate failed
+(verdict REJECT); 2 means no gate failed but at least one is blocked
+(verdict BLOCKED, e.g. R is not installed, so the numerical
+regression gate G12 is blocked on hosts without R). Each gate prints
+its name, the exact command run, the exit code, and the measured
+result. Per-gate commands:
+
+| Gate | Command |
+|---|---|
+| G00 baseline | `cd lean && lake build CWF`; `cabal build --dry-run all`; broken kernels still fail `ghc -fno-code` |
+| G01 Scala compile | `cd scala && sbt compile` |
+| G02 Scala type checks | `cd scala && sbt test` |
+| G03 Scala linear resources | `cd scala && sbt "testOnly weyl.ResourceCheckerSuite"` |
+| G04 IR round-trip | Scala encode → Haskell decode/validate/re-encode → Scala decode (in `verify.sh`) |
+| G05 Haskell compile | `ghc -fno-code -Wall -isrc` on each new module; `cabal build --dry-run all` |
+| G06 linearity | `%1 ->` count + GHC rejects a linear value used twice |
+| G07 Liquid Haskell | `ghc -fno-code -package-db $HOME/.cabal/store/ghc-9.4.7/package.db -package liquidhaskell -fplugin=LiquidHaskell -fplugin-opt=LiquidHaskell:--ple -isrc <module>` |
+| G08 termination | Lean termination theorems + `lake build CWF` |
+| G09 Lean | `rm -rf lean/.lake && lake build CWF`; no `sorry`/`admit` in `lean/CWF/` |
+| G10 Alloy | `java -jar org.alloytools.alloy.dist.jar exec -c <Command> -o <out> -f -t text alloy/weyl_resource.als` (12 commands) |
+| G11 differential | `ghc -isrc test/differential/Differential.hs`; `ghc -isrc test/negative/Negative.hs` |
+| G12 numerical (R) | `Rscript r/fedosov_full.R` + the `weyl_representation.R` self-check, when R is installed; blocked where R is not installed; not faked |
+| G13 negative (aggregate) | negative counts + linear-misuse rejection + Alloy Detect checks + Lean no-sorry |
+| G14 integrity | AGPL headers, no `.py` files, no TODO/FIXME markers, DOI + Provenance intact |
+
+### Source inventory (new files)
+
+| Area | Files |
+|---|---|
+| Scala compiler | `scala/src/main/scala/weyl/` (8 sources: `CanonicalCodec`, `Geometry`, `LinearResource`, `Lowering`, `ResourceChecker`, `Tensor`, `Transform`, `WeylIR`); `scala/src/test/scala/weyl/` (6 suites + `Fixtures` + `testing/WeylFramework`, `testing/WeylSuite`) |
+| Linear ownership | `src/ConformalWeyl/Linear/` (`Ownership`, `State`, `Weyl`, `Fedosov`), 972 lines |
+| Refinements | `src/ConformalWeyl/Refined/` (`Dimension`, `Tensor`, `Polynomial`, `Filtration`, `Termination`), 1,391 lines |
+| Interchange | `src/ConformalWeyl/Interchange/` (`Schema`, `Codec`, `Validator`) |
+| Tests + fixtures | `test/differential/Differential.hs`, `test/negative/Negative.hs`, `test/fixtures/` (18 JSON documents + README) |
+| Lean | `lean/CWF/Transform.lean`, `lean/CWF/Linear.lean`, `lean/CWF/Filtration.lean`, `lean/CWF/IR.lean` |
+| Alloy | `alloy/weyl_resource.als` (12 commands) |
+| Docs + gates | `docs/LINEAR_SEMANTICS.md`, `docs/REFINEMENT_INVARIANTS.md`, `docs/INTEROPERABILITY.md`, `verify.sh` |
+
+### Evidence-backed results (measured 2026-11-28)
+
+| Check | Measured result |
+|---|---|
+| Scala `sbt compile` | exit 0 (8 main sources) |
+| Scala `sbt test` | Total 77, Failed 0, Errors 0, Passed 77, exit 0 |
+| Scala `ResourceCheckerSuite` | exit 0 (counts in `verify.sh` G03 output) |
+| Canonical IR round-trip | 3/3 documents (Rational, ComplexRational, Float) byte-identical on the full Scala → Haskell → Scala loop; the intermediate Haskell encoding differs only in the spelling of the whole-valued float `1.0` (`1` Scala vs `1.0` Haskell) |
+| Haskell new modules | `ghc -fno-code -Wall -isrc` exit 0, zero warnings, on all 12 modules (4 Linear + 5 Refined + 3 Interchange); `cabal build --dry-run all` exit 0 |
+| Linear arrows | 44 lines carrying `%1 ->` in `src/ConformalWeyl/Linear/` (42 in code; 49 occurrences, since five signatures carry two arrows on one line); GHC rejects a linear value used twice (exit non-zero) |
+| Liquid Haskell | 5/5 modules exit 0, SAFE; 1,088 constraints checked in total (Dimension 36, Tensor 246, Polynomial 212, Filtration 335, Termination 259) |
+| Lean `lake build CWF` | exit 0 from a clean `.lake`, zero warnings/errors; no `sorry`/`admit` in `lean/CWF/`; only pre-existing axiom is `metric_inverse_scale_cancel` (`Conformal.lean`) |
+| Alloy | 12/12 commands as expected (3 run witnesses SAT, 6 guarded checks UNSAT, 3 Detect checks SAT as expected), scope `for 5 Resource, 4 Transform, 3 Domain` |
+| Differential tests | passed=61, failed=0, skipped=3, total=64, exit 0 (exact rational comparison, zero float tolerance) |
+| Negative tests | passed=44, failed=0, total=44, exit 0 |
+| Numerical regression (R) | BLOCKED: R is not installed on the verification host, so the `r/` scripts cannot run there; when R is installed, G12 runs `Rscript r/fedosov_full.R` and the `weyl_representation.R` self-check for real; not faked |
+
+Known limitations, stated plainly: the pre-existing broken kernel
+modules (`Conformal.hs`, `ConformalTransport.hs`, `StarProduct.hs`,
+`WignerMoyal.hs`, `Validation.hs`) still fail to compile, at the same
+lines as before — that is expected, not a regression, and the
+differential tests skip the three computations that depend on them
+(Wigner transform, Moyal product, Moyal bracket). The pre-existing
+Alloy model `alloy/weyl_e8_functor.als` does not parse under the
+Alloy 6 jar (exit 1, syntax error) — a pre-existing defect, reported
+in gate G10, not hidden. Liquid Haskell 0.9.4.7.0 does not accept
+`%1 ->` inside refinements and does not unfold user-defined
+`measure`s; the honestly-unverified items are listed in
+`docs/REFINEMENT_INVARIANTS.md`. The Scala codec enforces
+`weyl:`-style resourceIds while Haskell accepts opaque strings, so
+Scala rejects the `gwt:fixture:*` fixture ids; see
+`docs/INTEROPERABILITY.md`.
 
 ---
 
