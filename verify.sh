@@ -100,8 +100,16 @@ for _alloy_candidate in "$_alloy_env" \
   fi
 done
 unset _alloy_env _alloy_candidate
-LH_PKGDB="$HOME/.cabal/store/ghc-9.4.7/package.db"
-[ -d "$LH_PKGDB" ] || LH_PKGDB=""
+# The Liquid Haskell package db lives in the cabal store. Prefer the
+# ghc-9.4.7 store; fall back to any ghc-*/package.db so a store that
+# landed under a different GHC version directory is found and reported
+# instead of silently missing. (On the runner the `cabal install --lib`
+# step can land the store under a different GHC version than 9.4.7.)
+LH_PKGDB=""
+for _cand in "$HOME/.cabal/store/ghc-9.4.7/package.db" "$HOME"/.cabal/store/*/package.db; do
+  if [ -d "$_cand" ]; then LH_PKGDB="$_cand"; break; fi
+done
+unset _cand
 
 if [ -n "$JAVA_BIN" ]; then
   export PATH="$(dirname "$JAVA_BIN"):$PATH"
@@ -568,6 +576,14 @@ gate_g05() {
     out="$("$GHC_BIN" -fno-code -Wall -outputdir "$GHC_OUTDIR" -isrc "$f" 2>&1)"; ec=$?
     w="$(echo "$out" | grep -ci 'warning' || true)"
     echo "ghc -fno-code -Wall -isrc $f exit=$ec warnings=$w"
+    # Print the compiler diagnostics when the module fails or warns:
+    # without them a CI failure is undebuggable (the output was
+    # previously captured and discarded).
+    if [ "$ec" -ne 0 ] || [ "$w" -ne 0 ]; then
+      echo "--- ghc diagnostics for $f (exit=$ec, warnings=$w) ---"
+      echo "$out" | head -60
+      echo "--- end diagnostics for $f ---"
+    fi
     compiled=$((compiled + 1))
     warned=$((warned + w))
     [ "$ec" -ne 0 ] && ok=0
@@ -650,7 +666,9 @@ gate_g07() {
     return
   fi
   if [ -z "$LH_PKGDB" ]; then
-    gate_result G07 BLOCKED 2 "Liquid Haskell package db not found at \$HOME/.cabal/store/ghc-9.4.7/package.db"
+    echo "cabal store contents ($HOME/.cabal/store):"
+    ls "$HOME/.cabal/store" 2>&1 || echo "(no $HOME/.cabal/store directory)"
+    gate_result G07 BLOCKED 2 "Liquid Haskell package db not found under ~/.cabal/store/*/package.db"
     return
   fi
   # No ghc-pkg broken-package precheck here on purpose: the store can
@@ -880,6 +898,9 @@ gate_g11() {
   local ec=$?
   echo "differential build exit=$ec"
   if [ "$ec" -ne 0 ]; then
+    echo "--- differential build log ($WORK/g11-diff-build.log) ---"
+    cat "$WORK/g11-diff-build.log"
+    echo "--- end differential build log ---"
     gate_result G11 FAIL 1 "differential build exit $ec; see $WORK/g11-diff-build.log"
     return
   fi
@@ -897,6 +918,9 @@ gate_g11() {
   ec=$?
   echo "negative build exit=$ec"
   if [ "$ec" -ne 0 ]; then
+    echo "--- negative build log ($WORK/g11-neg-build.log) ---"
+    cat "$WORK/g11-neg-build.log"
+    echo "--- end negative build log ---"
     gate_result G11 FAIL 1 "negative build exit $ec; see $WORK/g11-neg-build.log"
     return
   fi

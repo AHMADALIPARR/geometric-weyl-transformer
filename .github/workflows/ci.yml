@@ -214,7 +214,16 @@ jobs:
           rm -rf "$HOME/.cabal/packages"
           cabal update
       - name: Install Liquid Haskell 0.9.4.7.0 (plugin form)
-        run: cabal install --lib liquidhaskell-0.9.4.7.0
+        run: |
+          # NOTE: do NOT add `-w "$(command -v ghc)"` here. The -w flag
+          # broke this step on the runner (run 46222703505: the install
+          # itself failed, verify.sh never ran) while the identical
+          # install without -w passes in the liquid-haskell job.
+          cabal install --lib liquidhaskell-0.9.4.7.0
+          # Fail loudly here (with the store listing) if no package db
+          # landed at all. verify.sh discovers it dynamically (any
+          # ghc-*/package.db), so this only requires one to exist.
+          ls -d "$HOME"/.cabal/store/*/package.db >/dev/null 2>&1 || { echo "Liquid Haskell package db missing; store:"; ls "$HOME/.cabal/store"; exit 1; }
       - name: Install elan + Lean 4.19.0
         run: |
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.19.0
