@@ -1,11 +1,16 @@
 # NOTE: pinned to ubuntu-24.04, NOT ubuntu-latest.
-# ubuntu-latest moved to Ubuntu 26.04 in November 2026. The 26.04
-# runner image ships GHC 9.14.1 preinstalled, which breaks the
-# `ghc --numeric-version = 9.4.7` assertion in the liquid-haskell and
-# verify jobs, and `sbt --version` fails on its Java 25 default.
-# Ubuntu 24.04 (apt GHC 9.4.7) is the environment this workflow was
-# verified against. Do not float back to ubuntu-latest without
-# re-verifying the GHC assertion and the sbt install.
+# ubuntu-latest moved to Ubuntu 26.04 in November 2026, and the 26.04
+# image ships GHC 9.14.1. But the pin alone did NOT fix CI: the
+# Ubuntu 24.04 image ALSO preinstalls GHC 9.14.1 via GHCup, which
+# shadows apt's GHC 9.4.7 in PATH, so the `ghc --numeric-version =
+# 9.4.7` assertion still failed. GHC 9.4.7 is therefore installed
+# through GHCup (see the liquid-haskell and verify jobs), not apt.
+# The scala job's `sbt --version` failed for a different reason:
+# $GITHUB_PATH changes apply only to SUBSEQUENT steps, so `sbt`
+# is not on PATH yet in the install step itself; the install steps
+# now call the binaries by full path.
+# Do not float back to ubuntu-latest without re-verifying the GHC
+# assertion and the sbt install.
 
 name: CI
 
@@ -66,14 +71,14 @@ jobs:
           mkdir -p "$HOME/sbt"
           tar -xzf /tmp/sbt.tgz -C "$HOME/sbt" --strip-components=1
           echo "$HOME/sbt/bin" >> "$GITHUB_PATH"
-          sbt --version
+          "$HOME/sbt/bin/sbt" --version
       - name: Install Scala 3.3.4 (scalac, for the verify.sh round-trip drivers)
         run: |
           curl -fsSL -o /tmp/scala3.tgz https://github.com/scala/scala3/releases/download/3.3.4/scala3-3.3.4.tar.gz
           mkdir -p "$HOME/scala3-3.3.4"
           tar -xzf /tmp/scala3.tgz -C "$HOME" --strip-components=0
           echo "$HOME/scala3-3.3.4/bin" >> "$GITHUB_PATH"
-          scalac -version
+          "$HOME/scala3-3.3.4/bin/scalac" -version
       - name: Compile Scala sources
         run: |
           cd scala
@@ -96,7 +101,15 @@ jobs:
           # at the link step. z3: the Liquid Haskell plugin shells out
           # to an SMT solver (z3, cvc4 or mathsat) at verification time,
           # and the liquidhaskell package refuses to build without one.
-          sudo apt-get install -y ghc cabal-install libgmp-dev libtinfo-dev z3
+          sudo apt-get install -y cabal-install libgmp-dev libtinfo-dev z3
+          # The runner image preinstalls GHC 9.14.1 via GHCup, which
+          # shadows apt's GHC 9.4.7 in PATH, so an apt install alone
+          # leaves `ghc --numeric-version` at 9.14.1 and the assertion
+          # below fails. Install 9.4.7 through GHCup (preinstalled on
+          # the image) and make it the default; 9.4.7 is the version
+          # the Refined/ modules were verified against.
+          ghcup install ghc 9.4.7
+          ghcup set ghc 9.4.7
           ghc --numeric-version
           cabal --version
           z3 --version
@@ -184,7 +197,12 @@ jobs:
           # libgmp-dev + libtinfo-dev: GHC link dependencies (see the
           # liquid-haskell job). z3: the SMT solver the Liquid Haskell
           # plugin shells out to.
-          sudo apt-get install -y ghc cabal-install libgmp-dev libtinfo-dev z3
+          sudo apt-get install -y cabal-install libgmp-dev libtinfo-dev z3
+          # GHC 9.4.7 via GHCup, not apt: the runner image preinstalls
+          # GHC 9.14.1, which shadows apt's GHC in PATH (see the
+          # liquid-haskell job).
+          ghcup install ghc 9.4.7
+          ghcup set ghc 9.4.7
           ghc --numeric-version
           cabal --version
           z3 --version
