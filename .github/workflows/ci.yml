@@ -214,7 +214,15 @@ jobs:
           rm -rf "$HOME/.cabal/packages"
           cabal update
       - name: Install Liquid Haskell 0.9.4.7.0 (plugin form)
-        run: cabal install --lib liquidhaskell-0.9.4.7.0
+        run: |
+          # Force GHC 9.4.7: without -w, cabal can build against the
+          # preinstalled GHC 9.14.1, landing the store under ghc-9.14.1
+          # while verify.sh looks for ghc-9.4.7 (liquidhaskell
+          # pkgdb=missing, G07 BLOCKED).
+          cabal install --lib -w "$(command -v ghc)" liquidhaskell-0.9.4.7.0
+          # Fail loudly here (with the store listing) if the package db
+          # did not land where G07 expects it.
+          test -d "$HOME/.cabal/store/ghc-9.4.7/package.db" || { echo "Liquid Haskell package db missing under ghc-9.4.7; store:"; ls "$HOME/.cabal/store"; exit 1; }
       - name: Install elan + Lean 4.19.0
         run: |
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.19.0
