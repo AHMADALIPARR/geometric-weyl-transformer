@@ -100,16 +100,18 @@ for _alloy_candidate in "$_alloy_env" \
   fi
 done
 unset _alloy_env _alloy_candidate
-# The Liquid Haskell package db lives in the cabal store. Prefer the
-# ghc-9.4.7 store; fall back to any ghc-*/package.db so a store that
-# landed under a different GHC version directory is found and reported
-# instead of silently missing. (On the runner the `cabal install --lib`
-# step can land the store under a different GHC version than 9.4.7.)
+# The Liquid Haskell package db lives in the cabal store. Modern
+# cabal-install (3.10+) follows XDG when ~/.cabal does not already
+# exist, so on a fresh runner the store can land under
+# ~/.local/state/cabal/store instead of ~/.cabal/store. Check the
+# CABAL_DIR store, the legacy store, and the XDG store, in that order.
 LH_PKGDB=""
-for _cand in "$HOME/.cabal/store/ghc-9.4.7/package.db" "$HOME"/.cabal/store/*/package.db; do
-  if [ -d "$_cand" ]; then LH_PKGDB="$_cand"; break; fi
+for _base in "${CABAL_DIR:-$HOME/.cabal}/store" "$HOME/.cabal/store" "${XDG_STATE_HOME:-$HOME/.local/state}/cabal/store"; do
+  for _cand in "$_base/ghc-9.4.7/package.db" "$_base"/*/package.db; do
+    if [ -d "$_cand" ]; then LH_PKGDB="$_cand"; break 2; fi
+  done
 done
-unset _cand
+unset _base _cand
 
 if [ -n "$JAVA_BIN" ]; then
   export PATH="$(dirname "$JAVA_BIN"):$PATH"

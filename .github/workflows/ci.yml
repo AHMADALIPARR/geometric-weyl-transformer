@@ -14,6 +14,15 @@
 
 name: CI
 
+# Pin CABAL_DIR so cabal-install always uses $HOME/.cabal/store.
+# Modern cabal-install (3.10+) follows XDG when ~/.cabal does not
+# already exist, so on a fresh runner `cabal install --lib` can land
+# the store under ~/.local/state/cabal/store instead, and verify.sh
+# reports liquidhaskell pkgdb=missing even though the install
+# succeeded. Pinning CABAL_DIR disables the XDG split.
+env:
+  CABAL_DIR: /home/runner/.cabal
+
 on:
   push:
     branches: [main]
