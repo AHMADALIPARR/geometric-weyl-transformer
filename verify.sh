@@ -663,11 +663,16 @@ gate_g07() {
     local f="src/ConformalWeyl/Refined/$mod.hs"
     local log="$WORK/g07-lh-$mod.log"
     # Remove the previous run's result artifact first: a stale .err
-    # must never produce a false SAFE.
+    # must never produce a false SAFE. Clear every location the plugin
+    # could have written to.
     local errfile="src/ConformalWeyl/Refined/.liquid/$mod.hs.err"
-    rm -f "$errfile"
+    rm -f "$errfile" "$GHC_OUTDIR/.liquid/$mod.hs.err" "./.liquid/$mod.hs.err"
     gate_command "ghc -fno-code -package-db \$HOME/.cabal/store/ghc-9.4.7/package.db -package liquidhaskell -fplugin=LiquidHaskell -fplugin-opt=LiquidHaskell:--ple -isrc $f"
-    "$GHC_BIN" -fno-code -outputdir "$GHC_OUTDIR" -package-db "$LH_PKGDB" -package liquidhaskell \
+    # The invocation matches the standalone liquid-haskell CI job exactly
+    # (no -outputdir): -fno-code produces no object files, so -outputdir
+    # serves no purpose here, and the plugin's .liquid result location
+    # must agree with the job that passes on the runner.
+    "$GHC_BIN" -fno-code -package-db "$LH_PKGDB" -package liquidhaskell \
       -fplugin=LiquidHaskell -fplugin-opt=LiquidHaskell:--ple \
       -isrc "$f" >"$log" 2>&1
     local ec=$?
@@ -676,8 +681,16 @@ gate_g07() {
       gate_result G07 BLOCKED 2 "liquidhaskell package is unusable (see $log); rebuild it with cabal install --lib liquidhaskell-0.9.4.7.0"
       return
     fi
-    # The plugin writes its result JSON to src/ConformalWeyl/Refined/.liquid/<Mod>.hs.err
+    # The plugin writes its result JSON next to the source, at
+    # src/ConformalWeyl/Refined/.liquid/<Mod>.hs.err. If it is not there,
+    # look where an -outputdir build would have put it, and in the
+    # working-directory .liquid, before concluding the run produced
+    # nothing. The gate still requires tag Safe and the exact total.
     local errfile="src/ConformalWeyl/Refined/.liquid/$mod.hs.err"
+    for _cand in "$errfile" "$GHC_OUTDIR/.liquid/$mod.hs.err" "./.liquid/$mod.hs.err"; do
+      if [ -f "$_cand" ]; then errfile="$_cand"; break; fi
+    done
+    unset _cand
     local tag="" nchck=""
     if [ -f "$errfile" ]; then
       tag="$(grep -ao '"tag":"[A-Za-z]*"' "$errfile" | head -1 | sed 's/.*:"//;s/"//')"
