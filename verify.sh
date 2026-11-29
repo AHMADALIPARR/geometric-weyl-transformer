@@ -105,10 +105,16 @@ unset _alloy_env _alloy_candidate
 # landed under a different GHC version directory is found and reported
 # instead of silently missing. (On the runner the `cabal install --lib`
 # step can land the store under a different GHC version than 9.4.7.)
+# Last resort: search the whole store tree, in case the layout differs.
 LH_PKGDB=""
 for _cand in "$HOME/.cabal/store/ghc-9.4.7/package.db" "$HOME"/.cabal/store/*/package.db; do
   if [ -d "$_cand" ]; then LH_PKGDB="$_cand"; break; fi
 done
+if [ -z "$LH_PKGDB" ]; then
+  _found="$(find "$HOME/.cabal/store" -name 'package.db' -type d -print 2>/dev/null | head -1 || true)"
+  [ -n "$_found" ] && LH_PKGDB="$_found"
+  unset _found
+fi
 unset _cand
 
 if [ -n "$JAVA_BIN" ]; then
@@ -234,7 +240,7 @@ gate_g00() {
              src/ConformalWeyl/WignerMoyal.hs \
              src/ConformalWeyl/Validation.hs; do
       local out ec first_err
-      out="$("$GHC_BIN" -fno-code -outputdir "$GHC_OUTDIR" -isrc "$f" 2>&1)"; ec=$?
+      out="$("$GHC_BIN" -fno-code -package containers -outputdir "$GHC_OUTDIR" -isrc "$f" 2>&1)"; ec=$?
       first_err="$(echo "$out" | grep -m1 -E 'error' | head -c 120 || true)"
       echo "broken-kernel check: $f exit=$ec ${first_err:+:: $first_err}"
       if [ "$ec" -ne 0 ]; then broken_ok=$((broken_ok + 1)); else broken_bad=$((broken_bad + 1)); fi
@@ -517,7 +523,7 @@ EOF_RT
     return
   fi
   gate_command "ghc -isrc <GHC_LINK_OPTS> $rt/RoundTrip.hs -o $rt/roundtrip"
-  "$GHC_BIN" -isrc -outputdir "$GHC_OUTDIR" "${GHC_LINK_OPTS[@]}" "$rt/RoundTrip.hs" \
+  "$GHC_BIN" -isrc -package containers -outputdir "$GHC_OUTDIR" "${GHC_LINK_OPTS[@]}" "$rt/RoundTrip.hs" \
     -o "$rt/roundtrip" >"$WORK/g04-ghc.log" 2>&1
   ec=$?
   echo "ghc (round-trip consumer) exit=$ec"
@@ -573,7 +579,7 @@ gate_g05() {
            src/ConformalWeyl/Refined/*.hs \
            src/ConformalWeyl/Interchange/*.hs; do
     local out ec w
-    out="$("$GHC_BIN" -fno-code -Wall -outputdir "$GHC_OUTDIR" -isrc "$f" 2>&1)"; ec=$?
+    out="$("$GHC_BIN" -fno-code -Wall -package containers -outputdir "$GHC_OUTDIR" -isrc "$f" 2>&1)"; ec=$?
     w="$(echo "$out" | grep -ci 'warning' || true)"
     echo "ghc -fno-code -Wall -isrc $f exit=$ec warnings=$w"
     # Print the compiler diagnostics when the module fails or warns:
@@ -893,7 +899,7 @@ gate_g11() {
   fi
   local ok=1
   gate_command "ghc -isrc <GHC_LINK_OPTS> test/differential/Differential.hs -o $WORK/differential && $WORK/differential"
-  "$GHC_BIN" -isrc -outputdir "$GHC_OUTDIR" "${GHC_LINK_OPTS[@]}" test/differential/Differential.hs \
+  "$GHC_BIN" -isrc -package containers -outputdir "$GHC_OUTDIR" "${GHC_LINK_OPTS[@]}" test/differential/Differential.hs \
     -o "$WORK/differential" >"$WORK/g11-diff-build.log" 2>&1
   local ec=$?
   echo "differential build exit=$ec"
@@ -913,7 +919,7 @@ gate_g11() {
   [ "$diff_ec" -ne 0 ] && ok=0
 
   gate_command "ghc -isrc <GHC_LINK_OPTS> test/negative/Negative.hs -o $WORK/negative && $WORK/negative"
-  "$GHC_BIN" -isrc -outputdir "$GHC_OUTDIR" "${GHC_LINK_OPTS[@]}" test/negative/Negative.hs \
+  "$GHC_BIN" -isrc -package containers -outputdir "$GHC_OUTDIR" "${GHC_LINK_OPTS[@]}" test/negative/Negative.hs \
     -o "$WORK/negative" >"$WORK/g11-neg-build.log" 2>&1
   ec=$?
   echo "negative build exit=$ec"
